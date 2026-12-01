@@ -331,6 +331,11 @@ export interface Championship {
   closedRounds?: number[]
   /** Categorias com inscrições encerradas pelo organizador. Só o master reabre. */
   closedCategories?: string[]
+  /**
+   * Competição pausada pelo master (data da pausa). Pausada, só o master
+   * altera qualquer coisa; todos continuam vendo. `null` = em andamento.
+   */
+  pausedAt?: string | null
   /** Turno e returno (todos jogam duas vezes) no formato de pontos corridos. */
   doubleRound: boolean
   /** Número de grupos (formato grupos + mata-mata). */

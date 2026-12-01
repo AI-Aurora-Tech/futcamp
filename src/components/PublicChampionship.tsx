@@ -145,6 +145,9 @@ export function PublicChampionship({ championshipId, onHome }: { championshipId:
             </div>
           </div>
           {champ.description && <p className="public__desc">{champ.description}</p>}
+          {champ.pausedAt && (
+            <div className="pausa-banner" role="status">⏸ <b>Competição pausada</b> pela organização.</div>
+          )}
 
           {varias && (
             <nav className="cat-tabs" aria-label="Categorias">

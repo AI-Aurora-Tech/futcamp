@@ -144,6 +144,11 @@ export function MesaPortal({ championshipId, onHome }: { championshipId: string;
       </header>
 
       <div className="container reg__content">
+        {champ.pausedAt && (
+          <div className="pausa-banner" role="status">
+            ⏸ <b>Competição pausada</b> pela organização. Placares e súmulas não podem ser lançados até ela ser retomada.
+          </div>
+        )}
         {!session ? (
           <Spinner />
         ) : (
