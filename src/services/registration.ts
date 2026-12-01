@@ -54,6 +54,8 @@ export interface RegistrationData {
   registrationCutoffHours: number
   /** Categorias com inscrições encerradas pelo organizador (só o master reabre). */
   closedCategories: string[]
+  /** Competição pausada pelo master: nada pode ser alterado. */
+  paused: boolean
   /** Partidas do time (para calcular a trava de inscrição). */
   matches: Match[]
   /** Regras do campeonato, para o time baixar o regulamento. */
@@ -250,6 +252,7 @@ export async function loadRegistration(
       managers: Array.isArray(data.managers) ? (data.managers as string[]) : [],
       registrationCutoffHours: data.registration_cutoff_hours ?? 0,
       closedCategories: Array.isArray(data.closed_categories) ? data.closed_categories : [],
+      paused: Boolean(data.paused),
       matches: Array.isArray(data.matches) ? data.matches.map(matchFromRow) : [],
       championship: data.championship ? champFromRow(data.championship) : undefined,
     }
@@ -282,6 +285,7 @@ export async function loadRegistration(
       managers: [team.username, team.username2].filter((u): u is string => Boolean(u)),
       registrationCutoffHours: champ?.registrationCutoffHours ?? 0,
       closedCategories: champ?.closedCategories ?? [],
+      paused: Boolean(champ?.pausedAt),
       matches: d.matches.filter((m) => m.homeTeamId === teamId || m.awayTeamId === teamId),
     }
   })

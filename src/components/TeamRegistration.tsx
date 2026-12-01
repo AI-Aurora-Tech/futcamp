@@ -542,7 +542,8 @@ function RosterCard({
     catAtual,
     data.categories[0]?.id,
   )
-  const travado = lock.locked || encerrada || limitePartidas
+  const pausada = data.paused
+  const travado = pausada || lock.locked || encerrada || limitePartidas
 
   const doElenco = (
     varias
@@ -608,6 +609,12 @@ function RosterCard({
         enable={() => enablePush({ championshipId: data.championshipId, role: 'team', teamId: teamId, token })}
         disable={() => disablePush(data.championshipId)}
       />
+
+      {pausada && (
+        <div className="pausa-banner" role="status">
+          ⏸ <b>Competição pausada</b> pela organização. Nenhuma alteração pode ser feita até ela ser retomada.
+        </div>
+      )}
 
       {!encerrada && limitePartidas && (
         <div className="lock-banner">
@@ -692,8 +699,8 @@ function RosterCard({
                     <td>{catById.get(p.categoryId ?? '')?.name ?? '—'}</td>
                   )}
                   <td className="col-actions">
-                    <button className="icon-btn" title="Editar" onClick={() => setEditing(p)} disabled={encerrada}>✎</button>
-                    <button className="icon-btn icon-btn--danger" title="Remover" onClick={() => void remove(p)} disabled={encerrada}>🗑</button>
+                    <button className="icon-btn" title="Editar" onClick={() => setEditing(p)} disabled={encerrada || pausada}>✎</button>
+                    <button className="icon-btn icon-btn--danger" title="Remover" onClick={() => void remove(p)} disabled={encerrada || pausada}>🗑</button>
                   </td>
                 </tr>
               ))}

@@ -229,6 +229,26 @@ export function ManageChampionship({
     onBack()
   }
 
+  // Pausa da competição: só o master pausa e retoma (o banco confere — 0066).
+  const [pausando, setPausando] = useState(false)
+  async function alternarPausa() {
+    if (!champ || !isMaster) return
+    const pausar = !champ.pausedAt
+    const msg = pausar
+      ? `Pausar "${champ.name}"?\n\nEnquanto estiver pausada, ninguém além do master poderá alterar nada: organizadores, times e mesários só conseguem ver.`
+      : `Retomar "${champ.name}"? Organizadores, times e mesários voltam a poder alterar os dados.`
+    if (!window.confirm(msg)) return
+    setPausando(true)
+    try {
+      await updateChampionship(championshipId, { pausedAt: pausar ? new Date().toISOString() : null })
+      await reload()
+    } catch (err) {
+      window.alert((err as { message?: string })?.message || 'Não foi possível alterar a pausa da competição.')
+    } finally {
+      setPausando(false)
+    }
+  }
+
   function copyPublicLink() {
     const url = `${location.origin}${location.pathname}#/c/${championshipId}`
     navigator.clipboard?.writeText(url).then(
@@ -324,9 +344,28 @@ export function ManageChampionship({
                   👑 modo master
                 </span>
               )}
+              {isMaster && (
+                <Button
+                  variant={champ.pausedAt ? 'primary' : 'soft'}
+                  onClick={() => void alternarPausa()}
+                  disabled={pausando}
+                  title={champ.pausedAt ? 'Retomar a competição' : 'Pausar: ninguém além do master poderá alterar nada'}
+                >
+                  {pausando ? '…' : champ.pausedAt ? '▶ Retomar competição' : '⏸ Pausar competição'}
+                </Button>
+              )}
               <Button variant="soft" onClick={copyPublicLink}>🔗 Link público</Button>
             </div>
           </div>
+          {champ.pausedAt && (
+            <div className="pausa-banner" role="status">
+              ⏸ <b>Competição pausada</b> pelo administrador master
+              {` em ${new Date(champ.pausedAt).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`}.{' '}
+              {isMaster
+                ? 'Só você pode alterar dados ou retomá-la.'
+                : 'Nenhuma alteração pode ser feita até ela ser retomada — todos continuam vendo tudo.'}
+            </div>
+          )}
           {/* Cada categoria é uma competição: tabela, jogos, locais e
               classificação próprios. A aba escolhe qual delas está na tela. */}
           {varias && (
