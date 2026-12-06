@@ -389,6 +389,61 @@ export function Landing() {
 
   return (
     <div className="landing-page">
+    {/* Campeonatos em andamento primeiro: é o que a maioria vem ver. */}
+    <section className="pub-band">
+      <div className="container">
+        <div className="pub-band__head">
+          <div>
+            <h2>📣 Campeonatos em andamento e campeões recentes</h2>
+            <p className="muted">
+              Acompanhe a classificação e as estatísticas — acesso público, sem login. Os
+              campeonatos encerrados ficam aqui, com o campeão em destaque, por{' '}
+              {PUBLIC_FINISHED_DAYS} dias. Procurando um que não está na lista? Use a busca.
+            </p>
+          </div>
+          {ongoing.length > 0 && (
+            <div className="pub-search">
+              <span className="pub-search__icon">🔎</span>
+              <input
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar campeonato pelo nome…"
+                aria-label="Buscar campeonato"
+              />
+              {search && (
+                <button className="pub-search__clear" onClick={() => setSearch('')} aria-label="Limpar busca">✕</button>
+              )}
+            </div>
+          )}
+        </div>
+        {nada ? (
+          <p className="muted">
+            {erroLista
+              ? `Não foi possível carregar os campeonatos: ${erroLista}`
+              : search
+                ? `Nenhum campeonato encontrado para “${search}”.`
+                : 'Nenhum campeonato em andamento no momento.'}
+          </p>
+        ) : (
+          <>
+            <Vitrine
+              titulo="⚽ Em andamento"
+              vazio="Nenhum campeonato em andamento no momento."
+              itens={ativos}
+              sobrando={maisAtivos}
+              champions={champions}
+            />
+            <Vitrine
+              titulo="🏆 Campeões recentes"
+              vazio={`Nenhum campeonato encerrado nos últimos ${PUBLIC_FINISHED_DAYS} dias.`}
+              itens={encerrados}
+              sobrando={maisEncerrados}
+              champions={champions}
+            />
+          </>
+        )}
+      </div>
+    </section>
     <div className="landing">
       <div className="landing__hero">
         <div className="landing__brand">
@@ -601,60 +656,6 @@ export function Landing() {
       </div>
     </div>
 
-    <section className="pub-band">
-      <div className="container">
-        <div className="pub-band__head">
-          <div>
-            <h2>📣 Campeonatos em andamento e campeões recentes</h2>
-            <p className="muted">
-              Acompanhe a classificação e as estatísticas — acesso público, sem login. Os
-              campeonatos encerrados ficam aqui, com o campeão em destaque, por{' '}
-              {PUBLIC_FINISHED_DAYS} dias. Procurando um que não está na lista? Use a busca.
-            </p>
-          </div>
-          {ongoing.length > 0 && (
-            <div className="pub-search">
-              <span className="pub-search__icon">🔎</span>
-              <input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Buscar campeonato pelo nome…"
-                aria-label="Buscar campeonato"
-              />
-              {search && (
-                <button className="pub-search__clear" onClick={() => setSearch('')} aria-label="Limpar busca">✕</button>
-              )}
-            </div>
-          )}
-        </div>
-        {nada ? (
-          <p className="muted">
-            {erroLista
-              ? `Não foi possível carregar os campeonatos: ${erroLista}`
-              : search
-                ? `Nenhum campeonato encontrado para “${search}”.`
-                : 'Nenhum campeonato em andamento no momento.'}
-          </p>
-        ) : (
-          <>
-            <Vitrine
-              titulo="⚽ Em andamento"
-              vazio="Nenhum campeonato em andamento no momento."
-              itens={ativos}
-              sobrando={maisAtivos}
-              champions={champions}
-            />
-            <Vitrine
-              titulo="🏆 Campeões recentes"
-              vazio={`Nenhum campeonato encerrado nos últimos ${PUBLIC_FINISHED_DAYS} dias.`}
-              itens={encerrados}
-              sobrando={maisEncerrados}
-              champions={champions}
-            />
-          </>
-        )}
-      </div>
-    </section>
     </div>
   )
 }
