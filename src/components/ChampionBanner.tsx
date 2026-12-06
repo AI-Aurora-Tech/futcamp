@@ -1,4 +1,4 @@
-import type { Podium } from '../lib/champion'
+import { tituloDoCampeao, type CampeaoDaCategoria, type Podium } from '../lib/champion'
 import type { Team } from '../types'
 import { TeamBadge } from './ui'
 
@@ -66,5 +66,26 @@ export function ChampionTag({ podium, teams }: { podium: Podium; teams: Team[] }
       <TeamBadge team={champion} size={20} />
       <span className="champion-tag__name">Campeão: {champion.name}</span>
     </span>
+  )
+}
+
+/**
+ * Todos os campeões já decididos, um selo por categoria ("Time FC — Campeão
+ * Sub10"). Aparece mesmo com outras categorias ainda em disputa.
+ */
+export function CampeoesTags({ campeoes }: { campeoes: CampeaoDaCategoria[] }) {
+  if (campeoes.length === 0) return null
+  return (
+    <div className="champion-tags">
+      {campeoes.map((c) => (
+        <span key={c.categoryId ?? 'unica'} className="champion-tag" title={`${c.team.name} — ${tituloDoCampeao(c)}`}>
+          <span aria-hidden>🏆</span>
+          <TeamBadge team={c.team} size={20} />
+          <span className="champion-tag__name">
+            {c.team.name} — {tituloDoCampeao(c)}
+          </span>
+        </span>
+      ))}
+    </div>
   )
 }

@@ -67,3 +67,20 @@ ok('Sub14: classificação geral com 8 classificados = quartas com 4 jogos', s14
 ok('Sub14: sem disputa de 3º lugar (configuração da categoria)', !s14.plano.some((p) => p.phase === 'third_place'))
 ok('Sub14: só times do Sub14 no mata-mata', s14.pares.every((p) => [p.home, p.away].every((id) => !id || id.startsWith('y'))))
 ok('Sub14: 8 times diferentes nas quartas', new Set(s14.pares.flatMap((p) => [p.home, p.away])).size === 8)
+
+// Campeão por categoria: o Sub10 decidido aparece mesmo com o Sub14 em disputa.
+import { campeoesPorCategoria, tituloDoCampeao } from '../src/lib/champion'
+{
+  const comFinal = [
+    ...jogos,
+    { id: 'f10', championshipId: 'c', categoryId: 'sub10', round: 103, phase: 'final', homeTeamId: 'xA1', awayTeamId: 'xB1', homeScore: 2, awayScore: 1, status: 'finished' },
+    { id: 'f14', championshipId: 'c', categoryId: 'sub14', round: 103, phase: 'final', homeTeamId: 'yA1', awayTeamId: 'yB1', homeScore: null, awayScore: null, status: 'scheduled' },
+  ]
+  const campeoes = campeoesPorCategoria(camp, times, comFinal)
+  ok('campeão por categoria: só o Sub10 tem campeão', campeoes.length === 1 && campeoes[0].categoryId === 'sub10')
+  ok('campeão por categoria: xA1 — "Campeão Sub10"', campeoes[0]?.team.id === 'xA1' && tituloDoCampeao(campeoes[0]) === 'Campeão Sub10')
+  const ambos = campeoesPorCategoria(camp, times, comFinal.map((m) => (m.id === 'f14' ? { ...m, homeScore: 0, awayScore: 1, status: 'finished' } : m)))
+  ok('campeão por categoria: com as duas finais jogadas, dois campeões (Sub14 = yB1)', ambos.length === 2 && ambos[1].team.id === 'yB1' && tituloDoCampeao(ambos[1]) === 'Campeão Sub14')
+  const unica = { ...camp, categories: [camp.categories[0]] }
+  ok('campeão com uma categoria só: título "Campeão"', tituloDoCampeao(campeoesPorCategoria(unica, times, comFinal)[0] ?? {}) === 'Campeão')
+}
