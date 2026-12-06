@@ -28,6 +28,8 @@ export interface Podium {
   decidedBy: 'final' | 'league' | null
   /** Placar da final, com os pênaltis quando houver ("1 × 1 (4-2 nos pênaltis)"). */
   finalScore?: string
+  /** Placar da final só com números, para espaços curtos ("1 × 1 · pên. 2 × 4"). */
+  placarCurto?: string
   /** Pontos do campeão e jogos disputados (pontos corridos). */
   points?: number
   played?: number
@@ -67,6 +69,13 @@ export function computePodium(
       thirdId: third ? (winnerOf(third) ?? undefined) : undefined,
       decidedBy: 'final',
       finalScore: [score, pens].filter(Boolean).join(' · ') || undefined,
+      placarCurto:
+        [
+          final.homeScore != null && final.awayScore != null ? `${final.homeScore} × ${final.awayScore}` : '',
+          decidedOnPenalties(final) ? `pên. ${final.penaltyHome} × ${final.penaltyAway}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined,
     }
   }
 

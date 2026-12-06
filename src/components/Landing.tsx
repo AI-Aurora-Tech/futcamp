@@ -7,8 +7,8 @@ import {
 } from '../services/championships'
 import { listTeams } from '../services/teams'
 import { listEvents, listMatches } from '../services/matches'
-import { campeoesPorCategoria, tituloDoCampeao } from '../lib/champion'
-import { FORMAT_LABELS, SPORT_LABELS, type Championship } from '../types'
+import { campeoesPorCategoria } from '../lib/champion'
+import { FORMAT_LABELS, SPORT_LABELS, type Championship, type Team } from '../types'
 import { vitrine } from '../lib/vitrine'
 import { statusEfetivo } from '../lib/categorias'
 import { teamLoginByEmail, type TeamAccess } from '../services/registration'
@@ -26,10 +26,11 @@ import { Button, ChampLogo, Field, SuporteLink, TeamBadge } from './ui'
 
 /** Campeões já decididos de um campeonato (um por categoria), para a vitrine. */
 interface ChampionInfo {
-  name: string
-  /** "Campeão" ou "Campeão Sub10". */
-  titulo: string
-  how?: string
+  team: Team
+  /** Nome da categoria (vazio quando o campeonato tem uma só). */
+  categoria?: string
+  /** "Final 1 × 1 · pên. 2 × 4" ou "18 pts em 7 jogos". */
+  detalhe?: string
 }
 
 function openPublic(id: string) {
@@ -51,14 +52,16 @@ async function loadChampions(lista: Championship[]): Promise<Record<string, Cham
           listMatches(c.id),
           listEvents(c.id),
         ])
-        const campeoes = campeoesPorCategoria(c, teams, matches, events).map((x) => ({
-          name: x.team.name,
-          titulo: tituloDoCampeao(x),
-          how:
+        const campeoes: ChampionInfo[] = campeoesPorCategoria(c, teams, matches, events).map((x) => ({
+          team: x.team,
+          categoria: x.categoryName,
+          detalhe:
             x.podium.decidedBy === 'final'
-              ? x.podium.finalScore
+              ? x.podium.placarCurto
+                ? `Final ${x.podium.placarCurto}`
+                : 'Campeão na final'
               : x.podium.points != null
-                ? `${x.podium.points} ponto(s) em ${x.podium.played} jogo(s)`
+                ? `${x.podium.points} pts em ${x.podium.played} jogos`
                 : undefined,
         }))
         return campeoes.length ? ([c.id, campeoes] as const) : null
@@ -122,12 +125,23 @@ function Vitrine({
                 <p className="champ-card__meta">
                   {SPORT_LABELS[c.sport]} · {FORMAT_LABELS[c.format]}{c.season ? ` · ${c.season}` : ''}
                 </p>
-                {campeoes.map((champion) => (
-                  <p key={champion.titulo} className="champ-card__champion">
-                    <span aria-hidden>🏆</span> <strong>{champion.name}</strong> — {champion.titulo}
-                    {champion.how && <span className="champ-card__how">{champion.how}</span>}
-                  </p>
-                ))}
+                {campeoes.length > 0 && (
+                  <ul className="titulos" aria-label="Campeões">
+                    {campeoes.map((champion) => (
+                      <li key={champion.categoria ?? champion.team.id} className="titulo">
+                        <span className="titulo__trofeu" aria-hidden>🏆</span>
+                        <TeamBadge team={champion.team} size={28} />
+                        <span className="titulo__txt">
+                          <span className="titulo__time">{champion.team.name}</span>
+                          <span className="titulo__meta">
+                            <span className="titulo__cat">{champion.categoria ? `Campeão ${champion.categoria}` : 'Campeão'}</span>
+                            {champion.detalhe && <span className="titulo__detalhe">{champion.detalhe}</span>}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
                 <p className="champ-card__desc">
                   {done
                     ? `Ver resultado final${days ? ` · em cartaz por mais ${days} dia(s)` : ''} →`
