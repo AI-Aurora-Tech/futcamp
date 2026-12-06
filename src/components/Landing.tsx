@@ -7,8 +7,8 @@ import {
 } from '../services/championships'
 import { listTeams } from '../services/teams'
 import { listEvents, listMatches } from '../services/matches'
-import { computePodium } from '../lib/champion'
-import { FORMAT_LABELS, SPORT_LABELS, type Championship } from '../types'
+import { campeoesPorCategoria } from '../lib/champion'
+import { FORMAT_LABELS, SPORT_LABELS, type Championship, type Team } from '../types'
 import { vitrine } from '../lib/vitrine'
 import { statusEfetivo } from '../lib/categorias'
 import { teamLoginByEmail, type TeamAccess } from '../services/registration'
@@ -24,10 +24,13 @@ import {
 import { abrirSessaoMesa } from '../lib/mesaSession'
 import { Button, ChampLogo, Field, SuporteLink, TeamBadge } from './ui'
 
-/** Campeão de cada campeonato encerrado, para a vitrine pública. */
+/** Campeões já decididos de um campeonato (um por categoria), para a vitrine. */
 interface ChampionInfo {
-  name: string
-  how?: string
+  team: Team
+  /** Nome da categoria (vazio quando o campeonato tem uma só). */
+  categoria?: string
+  /** "Final 1 × 1 · pên. 2 × 4" ou "18 pts em 7 jogos". */
+  detalhe?: string
 }
 
 function openPublic(id: string) {
@@ -35,35 +38,39 @@ function openPublic(id: string) {
 }
 
 /**
- * Descobre o campeão de cada campeonato encerrado da vitrine. Só roda para os
- * encerrados (poucos, pela janela de dias), um a um, sem derrubar a lista se
+ * Descobre os campeões já decididos — por categoria — dos campeonatos da
+ * vitrine: os encerrados e os ao vivo com mais de uma categoria (uma pode já
+ * ter campeão enquanto as outras seguem). Um a um, sem derrubar a lista se
  * algum falhar.
  */
-async function loadChampions(finished: Championship[]): Promise<Record<string, ChampionInfo>> {
+async function loadChampions(lista: Championship[]): Promise<Record<string, ChampionInfo[]>> {
   const entries = await Promise.all(
-    finished.slice(0, 12).map(async (c) => {
+    lista.slice(0, 24).map(async (c) => {
       try {
         const [teams, matches, events] = await Promise.all([
           listTeams(c.id),
           listMatches(c.id),
           listEvents(c.id),
         ])
-        const podium = computePodium(c, teams, matches, events)
-        const champion = teams.find((t) => t.id === podium.championId)
-        if (!champion) return null
-        const how =
-          podium.decidedBy === 'final'
-            ? podium.finalScore
-            : podium.points != null
-              ? `${podium.points} ponto(s) em ${podium.played} jogo(s)`
-              : undefined
-        return [c.id, { name: champion.name, how }] as const
+        const campeoes: ChampionInfo[] = campeoesPorCategoria(c, teams, matches, events).map((x) => ({
+          team: x.team,
+          categoria: x.categoryName,
+          detalhe:
+            x.podium.decidedBy === 'final'
+              ? x.podium.placarCurto
+                ? `Final ${x.podium.placarCurto}`
+                : 'Campeão na final'
+              : x.podium.points != null
+                ? `${x.podium.points} pts em ${x.podium.played} jogos`
+                : undefined,
+        }))
+        return campeoes.length ? ([c.id, campeoes] as const) : null
       } catch {
         return null
       }
     }),
   )
-  return Object.fromEntries(entries.filter(Boolean) as (readonly [string, ChampionInfo])[])
+  return Object.fromEntries(entries.filter(Boolean) as (readonly [string, ChampionInfo[]])[])
 }
 
 /**
@@ -81,7 +88,7 @@ function Vitrine({
   vazio: string
   itens: Championship[]
   sobrando: number
-  champions: Record<string, ChampionInfo>
+  champions: Record<string, ChampionInfo[]>
 }) {
   if (itens.length === 0) return <p className="muted pub-vitrine__vazio">{vazio}</p>
 
@@ -98,7 +105,7 @@ function Vitrine({
       <div className="champ-grid">
         {itens.map((c) => {
           const done = statusEfetivo(c) === 'finished'
-          const champion = champions[c.id]
+          const campeoes = champions[c.id] ?? []
           const days = done ? daysLeftPublic(c) : null
           return (
             <button
@@ -118,11 +125,22 @@ function Vitrine({
                 <p className="champ-card__meta">
                   {SPORT_LABELS[c.sport]} · {FORMAT_LABELS[c.format]}{c.season ? ` · ${c.season}` : ''}
                 </p>
-                {done && champion && (
-                  <p className="champ-card__champion">
-                    <span aria-hidden>🏆</span> Campeão: <strong>{champion.name}</strong>
-                    {champion.how && <span className="champ-card__how">{champion.how}</span>}
-                  </p>
+                {campeoes.length > 0 && (
+                  <ul className="titulos" aria-label="Campeões">
+                    {campeoes.map((champion) => (
+                      <li key={champion.categoria ?? champion.team.id} className="titulo">
+                        <span className="titulo__trofeu" aria-hidden>🏆</span>
+                        <TeamBadge team={champion.team} size={28} />
+                        <span className="titulo__txt">
+                          <span className="titulo__time">{champion.team.name}</span>
+                          <span className="titulo__meta">
+                            <span className="titulo__cat">{champion.categoria ? `Campeão ${champion.categoria}` : 'Campeão'}</span>
+                            {champion.detalhe && <span className="titulo__detalhe">{champion.detalhe}</span>}
+                          </span>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
                 )}
                 <p className="champ-card__desc">
                   {done
@@ -177,7 +195,7 @@ export function Landing() {
   const [novaSenha, setNovaSenha] = useState('')
   const [confirmaSenha, setConfirmaSenha] = useState('')
   const [ongoing, setOngoing] = useState<Championship[]>([])
-  const [champions, setChampions] = useState<Record<string, ChampionInfo>>({})
+  const [champions, setChampions] = useState<Record<string, ChampionInfo[]>>({})
   const [search, setSearch] = useState('')
   // Falha ao buscar a vitrine: mostra o motivo em vez de "nenhum campeonato".
   const [erroLista, setErroLista] = useState<string | null>(null)
@@ -188,7 +206,9 @@ export function Landing() {
       .then((list) => {
         if (!active) return
         setOngoing(list)
-        void loadChampions(list.filter((c) => statusEfetivo(c) === 'finished')).then(
+        void loadChampions(
+          list.filter((c) => statusEfetivo(c) === 'finished' || (c.categories?.length ?? 0) > 1),
+        ).then(
           (map) => active && setChampions(map),
         )
       })

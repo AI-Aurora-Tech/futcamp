@@ -14,8 +14,8 @@ import {
 } from '../types'
 import { ChampLogo, Spinner, StatusPill } from './ui'
 import { Overview } from './Overview'
-import { ChampionTag } from './ChampionBanner'
-import { computePodium } from '../lib/champion'
+import { CampeoesTags } from './ChampionBanner'
+import { campeoesPorCategoria } from '../lib/champion'
 import { MatchesReadOnly } from './MatchesReadOnly'
 import { jogoPublico } from '../lib/matchWindow'
 import { SponsorsStrip } from './SponsorsStrip'
@@ -141,7 +141,8 @@ export function PublicChampionship({ championshipId, onHome }: { championshipId:
                 {SPORT_LABELS[champ.sport]} · {FORMAT_LABELS[comp.format]}
                 {champ.season ? ` · ${champ.season}` : ''}
               </p>
-              <ChampionTag podium={computePodium(comp, timesCat, partidasCat, eventosCat)} teams={timesCat} />
+              {/* Campeão de cada categoria já decidida — mesmo com outras em disputa. */}
+              <CampeoesTags campeoes={campeoesPorCategoria(champ, teams, matches, events)} />
             </div>
           </div>
           {champ.description && <p className="public__desc">{champ.description}</p>}

@@ -12,6 +12,13 @@
 import type { Championship, Match, MatchEvent, Team } from '../types'
 import { computeStandings } from './standings'
 import { decidedOnPenalties, loserOf, winnerOf } from './knockout'
+import {
+  categoriaPadrao,
+  competicaoDaCategoria,
+  elencoDeTimes,
+  partidasDaCategoria,
+  temVariasCategorias,
+} from './categorias'
 
 export interface Podium {
   championId?: string
@@ -21,6 +28,8 @@ export interface Podium {
   decidedBy: 'final' | 'league' | null
   /** Placar da final, com os pênaltis quando houver ("1 × 1 (4-2 nos pênaltis)"). */
   finalScore?: string
+  /** Placar da final só com números, para espaços curtos ("1 × 1 · pên. 2 × 4"). */
+  placarCurto?: string
   /** Pontos do campeão e jogos disputados (pontos corridos). */
   points?: number
   played?: number
@@ -60,6 +69,13 @@ export function computePodium(
       thirdId: third ? (winnerOf(third) ?? undefined) : undefined,
       decidedBy: 'final',
       finalScore: [score, pens].filter(Boolean).join(' · ') || undefined,
+      placarCurto:
+        [
+          final.homeScore != null && final.awayScore != null ? `${final.homeScore} × ${final.awayScore}` : '',
+          decidedOnPenalties(final) ? `pên. ${final.penaltyHome} × ${final.penaltyAway}` : '',
+        ]
+          .filter(Boolean)
+          .join(' · ') || undefined,
     }
   }
 
@@ -80,4 +96,50 @@ export function computePodium(
     points: table[0]?.points,
     played: table[0]?.played,
   }
+}
+
+export interface CampeaoDaCategoria {
+  /** Categoria (indefinida quando o campeonato tem uma só). */
+  categoryId?: string
+  categoryName?: string
+  team: Team
+  podium: Podium
+}
+
+/**
+ * O campeão de CADA categoria que já tem campeão — mesmo com outras ainda em
+ * disputa. Cada categoria é uma competição: o título sai da final (ou da
+ * tabela) dela, com os times e as regras dela.
+ */
+export function campeoesPorCategoria(
+  champ: Championship,
+  teams: Team[],
+  matches: Match[],
+  events: MatchEvent[] = [],
+): CampeaoDaCategoria[] {
+  const varias = temVariasCategorias(champ)
+  const padrao = categoriaPadrao(champ)
+  const categorias = varias ? champ.categories.map((c) => c.id) : [undefined]
+  const out: CampeaoDaCategoria[] = []
+  for (const cat of categorias) {
+    const comp = competicaoDaCategoria(champ, cat ?? padrao)
+    const tms = elencoDeTimes(teams, cat)
+    const ms = partidasDaCategoria(matches, cat, padrao)
+    const ids = new Set(ms.map((m) => m.id))
+    const podium = computePodium(comp, tms, ms, events.filter((e) => ids.has(e.matchId)))
+    const team = tms.find((t) => t.id === podium.championId)
+    if (!team) continue
+    out.push({
+      categoryId: cat,
+      categoryName: cat ? champ.categories.find((c) => c.id === cat)?.name : undefined,
+      team,
+      podium,
+    })
+  }
+  return out
+}
+
+/** "Campeão Sub10" (ou só "Campeão", com uma categoria). */
+export function tituloDoCampeao(c: Pick<CampeaoDaCategoria, 'categoryName'>): string {
+  return c.categoryName ? `Campeão ${c.categoryName}` : 'Campeão'
 }
