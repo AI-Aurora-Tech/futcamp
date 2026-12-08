@@ -2042,3 +2042,8 @@ body { padding-left: env(safe-area-inset-left); padding-right: env(safe-area-ins
 .pausa-banner { margin-top: 0.75rem; padding: 0.65rem 0.9rem; border-radius: 10px; background: #fef3c7; color: #78350f; border: 1px solid #fcd34d; font-size: 0.9rem; }
 .champion-tags { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-top: 0.35rem; }
 .champion-tags .champion-tag { margin-top: 0; }
+
+/* Equipe eliminada na classificação: resultados mantidos, pontos zerados. */
+.standings tr.is-eliminated td { color: var(--muted); }
+.standings tr.is-eliminated .team-cell__name { text-decoration: line-through; }
+.elim-tag { display: inline-block; margin-left: 0.35rem; padding: 0 0.4rem; border-radius: 999px; background: #fee2e2; color: #b91c1c; font-size: 0.62rem; font-weight: 800; letter-spacing: 0.02em; white-space: nowrap; }

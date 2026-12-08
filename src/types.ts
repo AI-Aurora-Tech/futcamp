@@ -336,6 +336,16 @@ export interface Championship {
    * altera qualquer coisa; todos continuam vendo. `null` = em andamento.
    */
   pausedAt?: string | null
+  /**
+   * Equipes eliminadas (desclassificadas), por categoria. Os resultados delas
+   * ficam, mas a pontuação zera e elas vão para o fim da tabela.
+   */
+  eliminatedTeams?: { teamId: string; categoryId?: string }[]
+  /**
+   * Derivado (não gravado): ids eliminados NA competição em foco — preenchido
+   * por `competicaoDaCategoria` a partir de `eliminatedTeams`.
+   */
+  eliminados?: string[]
   /** Turno e returno (todos jogam duas vezes) no formato de pontos corridos. */
   doubleRound: boolean
   /** Número de grupos (formato grupos + mata-mata). */
@@ -752,6 +762,8 @@ export interface StandingRow {
   goalsAgainst: number
   goalDiff: number
   points: number
+  /** Equipe eliminada: resultados mantidos, pontos zerados, fim da tabela. */
+  eliminated?: boolean
 }
 
 /** Agregado de artilharia / cartões (não persistido). */

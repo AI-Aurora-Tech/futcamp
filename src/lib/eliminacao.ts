@@ -8,21 +8,30 @@
 //    em curso (ou nos pontos corridos) são criados já com o W.O. aplicado, para
 //    a classificação dos adversários ficar completa.
 // ---------------------------------------------------------------------------
-import type { Championship, Match, MatchPhase, Team } from '../types'
+import type { Championship, Match, MatchEvent, MatchPhase, Team } from '../types'
 import { groupStagesOf, matchStage } from './groupStages'
-import { KNOCKOUT_ROUND_BASE, loserOf, usesStaggeredEntry } from './knockout'
+import { KNOCKOUT_ORDER, KNOCKOUT_ROUND_BASE, loserOf, resolveBracketTeams, usesStaggeredEntry, winnerOf } from './knockout'
 
-/** Placar do W.O.: gols do vencedor. */
-export const WO_GOLS = 3
-
-/** Marca gravada no relato da partida — é o que identifica o W.O. por eliminação. */
-export const WO_ELIMINACAO = 'W.O. — equipe eliminada'
+import { WO_ELIMINACAO, WO_GOLS, eliminadosDaCompeticao, timesEliminados } from './eliminados'
+export { WO_ELIMINACAO, WO_GOLS, eliminadosDaCompeticao, timesEliminados }
 
 export interface PlanoEliminacao {
-  /** Jogos existentes (não encerrados) que recebem o W.O. */
+  /** Jogos existentes que mudam (W.O., troca de classificado, novo chaveamento). */
   atualizar: { match: Match; patch: Partial<Match> }[]
   /** Jogos que faltavam, já com o W.O. aplicado. */
   criar: Omit<Match, 'id' | 'createdAt'>[]
+  /**
+   * O que a eliminação faz, para a tela explicar:
+   *  • 'grupos'        — fase de classificação: W.O. nos jogos que faltam;
+   *  • 'reorganizar'   — mata-mata montado e não começado: refeito com a nova
+   *                      classificação (o próximo colocado entra);
+   *  • 'substituir'    — mata-mata em andamento: o último adversário que ele
+   *                      venceu passa no lugar dele;
+   *  • 'wo'            — mata-mata sem como substituir: W.O. para o adversário.
+   */
+  modo: 'grupos' | 'reorganizar' | 'substituir' | 'wo'
+  /** Quem passa no lugar dele ('substituir'). */
+  substitutoId?: string
 }
 
 /** Placar do W.O. com o time eliminado de um dos lados. */
@@ -39,11 +48,39 @@ function relatoWo(nome: string, anterior?: string): string {
   return anterior?.trim() ? `${anterior.trim()}\n${linha}` : linha
 }
 
+/** W.O. num jogo ainda não encerrado, com `eliminado` de um dos lados. */
+function patchWo(m: Match, eliminado: Team): { match: Match; patch: Partial<Match> } {
+  const adversario = m.homeTeamId === eliminado.id ? m.awayTeamId : m.homeTeamId
+  const patch: Partial<Match> = {
+    ...placarWo(m, eliminado.id),
+    status: 'finished',
+    incidents: relatoWo(eliminado.name, m.incidents),
+  }
+  // No mata-mata, o classificado fica explícito (vale sobre o placar).
+  if (m.phase !== 'group' && adversario) patch.winnerTeamId = adversario
+  return { match: m, patch }
+}
+
+const ordemDaFase = (p: MatchPhase) => KNOCKOUT_ORDER.indexOf(p)
+
 /**
  * Monta o que muda ao eliminar `team`.
  *
  * `teams` e `matches` são os DA CATEGORIA (com o grupo da categoria em
  * `team.group`); `championship` é a competição da categoria.
+ *
+ * Em qualquer caso os resultados já disputados ficam como estão; a pontuação
+ * do eliminado zera na classificação (standings, pela lista de eliminados).
+ *
+ *  1. Fase de classificação (ainda sem mata-mata): W.O. 3 × 0 nos jogos que ele
+ *     ainda faria, criando os que faltam.
+ *  2. Mata-mata montado e nenhum jogo dele disputado ainda: se nenhum jogo do
+ *     mata-mata terminou, o chaveamento é refeito com a nova classificação —
+ *     o próximo colocado entra no lugar dele. (Se já começou, W.O.)
+ *  3. Mata-mata em andamento e ele já venceu um confronto: o adversário desse
+ *     último confronto vencido passa no lugar dele (o placar fica; só o
+ *     classificado muda). Na disputa de 3º lugar que receberia esse
+ *     adversário, o eliminado ocupa a vaga e perde por W.O.
  */
 export function planejarEliminacao(
   championship: Championship,
@@ -51,26 +88,101 @@ export function planejarEliminacao(
   teams: Team[],
   matches: Match[],
   categoryId?: string,
+  events: MatchEvent[] = [],
 ): PlanoEliminacao {
   const doTime = (m: Match) => m.homeTeamId === team.id || m.awayTeamId === team.id
+  const mataMata = matches.filter((m) => m.phase !== 'group')
+  const pendentes = (m: Match) => doTime(m) && m.status !== 'finished'
 
-  // 1) Jogos já criados e ainda não encerrados — só os com adversário definido
-  //    (no mata-mata, a vaga ainda "a definir" não tem contra quem dar o W.O.).
+  // 1) Ainda sem mata-mata: fase de classificação.
+  if (mataMata.length === 0) {
+    const atualizar = matches.filter((m) => pendentes(m) && m.homeTeamId && m.awayTeamId).map((m) => patchWo(m, team))
+    return { atualizar, criar: jogosQueFaltam(championship, team, teams, matches, categoryId), modo: 'grupos' }
+  }
+
+  // Jogos de grupo dele ainda pendentes (raro com o mata-mata montado): W.O.
   const atualizar = matches
-    .filter((m) => doTime(m) && m.status !== 'finished' && m.homeTeamId && m.awayTeamId)
-    .map((m) => {
-      const adversario = m.homeTeamId === team.id ? m.awayTeamId! : m.homeTeamId!
-      const patch: Partial<Match> = {
-        ...placarWo(m, team.id),
-        status: 'finished',
-        incidents: relatoWo(team.name, m.incidents),
-      }
-      // No mata-mata, o classificado fica explícito (vale sobre o placar).
-      if (m.phase !== 'group') patch.winnerTeamId = adversario
-      return { match: m, patch }
-    })
+    .filter((m) => m.phase === 'group' && pendentes(m) && m.homeTeamId && m.awayTeamId)
+    .map((m) => patchWo(m, team))
 
-  return { atualizar, criar: jogosQueFaltam(championship, team, teams, matches, categoryId) }
+  // 3) Último confronto de mata-mata que ele VENCEU.
+  //    Se ele já perdeu um confronto depois disso, já estava fora: mexer no
+  //    classificado daquele jogo reescreveria um jogo encerrado adiante.
+  const vitorias = mataMata
+    .filter(
+      (m) =>
+        m.phase !== 'third_place' &&
+        m.status === 'finished' &&
+        m.homeTeamId &&
+        m.awayTeamId &&
+        doTime(m) &&
+        winnerOf(m) === team.id,
+    )
+    .sort((a, b) => ordemDaFase(b.phase) - ordemDaFase(a.phase))
+  const jaPerdeu = mataMata.some(
+    (m) => m.phase !== 'third_place' && m.status === 'finished' && doTime(m) && loserOf(m) === team.id,
+  )
+  const ultima = jaPerdeu ? undefined : vitorias[0]
+  const substituto = ultima ? (ultima.homeTeamId === team.id ? ultima.awayTeamId : ultima.homeTeamId) : null
+
+  if (ultima && substituto) {
+    // O placar fica; o classificado passa a ser o adversário.
+    atualizar.push({
+      match: ultima,
+      patch: {
+        winnerTeamId: substituto,
+        incidents: [ultima.incidents?.trim(), `Classificado no lugar de ${team.name} (equipe eliminada).`]
+          .filter(Boolean)
+          .join('\n'),
+      },
+    })
+    for (const m of mataMata) {
+      if (m.status === 'finished') continue
+      if (m.phase === 'third_place') {
+        // Na disputa de 3º, o adversário que subiu seria o "perdedor da
+        // semifinal" — a vaga é do eliminado, que perde por W.O.
+        if (ultima.phase !== 'semi') continue
+        const lado = m.homeTeamId === substituto ? 'homeTeamId' : m.awayTeamId === substituto ? 'awayTeamId' : null
+        if (!lado) continue
+        const comEliminado: Match = { ...m, [lado]: team.id }
+        const wo = patchWo(comEliminado, team)
+        atualizar.push({ match: m, patch: { [lado]: team.id, ...wo.patch } })
+        continue
+      }
+      if (!doTime(m)) continue
+      atualizar.push({
+        match: m,
+        patch: m.homeTeamId === team.id ? { homeTeamId: substituto } : { awayTeamId: substituto },
+      })
+    }
+    return { atualizar, criar: [], modo: 'substituir', substitutoId: substituto }
+  }
+
+  // 2) Nenhum confronto de mata-mata vencido. Se o mata-mata ainda não
+  //    começou, refaz o chaveamento com a nova classificação.
+  const comecou = mataMata.some((m) => m.status === 'finished' && m.homeTeamId && m.awayTeamId)
+  if (!comecou) {
+    const comp = { ...championship, eliminados: [...(championship.eliminados ?? []), team.id] }
+    const pares = resolveBracketTeams(comp, teams, matches, events)
+    const primeira = Math.min(...mataMata.map((m) => ordemDaFase(m.phase)).filter((i) => i >= 0))
+    const daPrimeira = mataMata
+      .filter((m) => ordemDaFase(m.phase) === primeira)
+      .sort((a, b) => (a.bracketPos ?? 0) - (b.bracketPos ?? 0))
+    if (pares.length === daPrimeira.length && pares.length > 0) {
+      daPrimeira.forEach((m, i) => {
+        const p = pares[i]
+        if ((m.homeTeamId ?? null) === p.home && (m.awayTeamId ?? null) === p.away) return
+        atualizar.push({ match: m, patch: { homeTeamId: p.home, awayTeamId: p.away } })
+      })
+      return { atualizar, criar: [], modo: 'reorganizar' }
+    }
+  }
+
+  // Sem como substituir: W.O. para o adversário nos jogos dele.
+  for (const m of mataMata) {
+    if (pendentes(m) && m.homeTeamId && m.awayTeamId) atualizar.push(patchWo(m, team))
+  }
+  return { atualizar, criar: [], modo: 'wo' }
 }
 
 /**
@@ -170,18 +282,6 @@ function jogosQueFaltam(
   return criar
 }
 
-/**
- * Times eliminados: quem perdeu algum jogo marcado com o W.O. de eliminação.
- */
-export function timesEliminados(matches: Match[]): Set<string> {
-  const ids = new Set<string>()
-  for (const m of matches) {
-    if (!m.incidents?.includes(WO_ELIMINACAO)) continue
-    if (m.homeScore === 0 && m.awayScore === WO_GOLS && m.homeTeamId) ids.add(m.homeTeamId)
-    if (m.awayScore === 0 && m.homeScore === WO_GOLS && m.awayTeamId) ids.add(m.awayTeamId)
-  }
-  return ids
-}
 
 /**
  * Equipes que NÃO podem ser escolhidas para um jogo da fase eliminatória `fase`:
@@ -210,7 +310,7 @@ export function timesForaDaDisputa(params: {
   const { championship, teams, matches, fase } = params
   if (fase === 'group') return new Set() // a regra é só para as fases seguintes
 
-  const fora = new Set<string>(timesEliminados(matches))
+  const fora = new Set<string>(eliminadosDaCompeticao(championship, matches))
   const mataMata = matches.filter((m) => m.phase !== 'group')
 
   // Disputa de 3º lugar: só os perdedores das semifinais, quando já se sabe quem são.

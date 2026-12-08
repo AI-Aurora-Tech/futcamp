@@ -1,3 +1,4 @@
+import { eliminadosDaCompeticao } from './eliminados'
 import {
   LEGACY_TIEBREAKERS,
   type Championship,
@@ -17,7 +18,7 @@ export interface StandingsOptions {
 }
 
 type ChampionshipRules = Pick<Championship, 'pointsWin' | 'pointsDraw'> &
-  Partial<Pick<Championship, 'tiebreakers'>>
+  Partial<Pick<Championship, 'tiebreakers' | 'eliminados' | 'eliminatedTeams'>>
 
 /** A partida entra na conta da classificação? (só a primeira fase pontua) */
 function countsForStandings(m: Match): boolean {
@@ -137,6 +138,15 @@ export function computeStandings(
   const list = [...rows.values()]
   for (const r of list) r.goalDiff = r.goalsFor - r.goalsAgainst
 
+  // Equipe eliminada: os jogos dela continuam valendo para os adversários,
+  // mas ela perde toda a pontuação e vai para o fim da tabela.
+  const eliminados = eliminadosDaCompeticao(championship, matches)
+  for (const r of list) {
+    if (!eliminados.has(r.teamId)) continue
+    r.points = 0
+    r.eliminated = true
+  }
+
   const criteria = options.tiebreakers ?? championship.tiebreakers ?? LEGACY_TIEBREAKERS
   const { red, yellow } = cardCounts(options.events ?? [])
   const count = (map: Map<string, number>, id: string) => map.get(id) ?? 0
@@ -165,6 +175,7 @@ export function computeStandings(
   }
 
   list.sort((a, b) => {
+    if (!!a.eliminated !== !!b.eliminated) return a.eliminated ? 1 : -1
     if (b.points !== a.points) return b.points - a.points
     for (const c of criteria) {
       const r = applyCriterion(c, a, b)

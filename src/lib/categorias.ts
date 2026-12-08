@@ -202,6 +202,10 @@ export function competicaoDaCategoria(
     thirdPlace: ou(cat.thirdPlace, champ.thirdPlace),
     doubleRound: ou(cat.doubleRound, champ.doubleRound),
     autoKnockout: ou(cat.autoKnockout, champ.autoKnockout),
+    // Eliminados desta categoria (entrada sem categoria vale para todas).
+    eliminados: (champ.eliminatedTeams ?? [])
+      .filter((e) => !e.categoryId || e.categoryId === cat.id)
+      .map((e) => e.teamId),
   }
 }
 
