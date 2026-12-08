@@ -1,4 +1,5 @@
 import { authMode } from './auth'
+import { updateChampionship } from './championships'
 import { supabase } from '../lib/supabase'
 import { mutate, query } from './demo'
 import { uid } from '../lib/id'
@@ -576,10 +577,21 @@ export async function requestKnockoutSync(
  * ainda não encerrados e, com `criarFaltantes`, cria já com W.O. os jogos que
  * ele ainda deveria disputar. Ver lib/eliminacao.ts.
  */
-export async function eliminateTeam(plano: PlanoEliminacao, championshipId: string): Promise<void> {
+export async function eliminateTeam(
+  plano: PlanoEliminacao,
+  championship: Championship,
+  teamId: string,
+  categoryId?: string,
+): Promise<void> {
+  // Registro oficial primeiro: a classificação zera a pontuação dele e o banco
+  // passa a dar W.O. em qualquer jogo novo com ele (migration 0067).
+  const lista = championship.eliminatedTeams ?? []
+  if (!lista.some((e) => e.teamId === teamId && (e.categoryId ?? '') === (categoryId ?? ''))) {
+    await updateChampionship(championship.id, { eliminatedTeams: [...lista, { teamId, categoryId }] })
+  }
   for (const { match, patch } of plano.atualizar) await updateMatch(match.id, patch)
   // Os jogos que ele ainda deveria disputar entram sempre, já com o W.O.
-  if (plano.criar.length > 0) await bulkInsert(championshipId, plano.criar)
+  if (plano.criar.length > 0) await bulkInsert(championship.id, plano.criar)
 }
 
 /**

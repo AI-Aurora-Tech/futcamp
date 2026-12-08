@@ -41,13 +41,14 @@ export function StandingsTable({
             return (
               <tr
                 key={r.teamId}
-                className={`${highlightTop && i < highlightTop ? 'is-qualified' : ''} ${r.teamId === championTeamId ? 'is-champion' : ''}`}
+                className={`${highlightTop && i < highlightTop && !r.eliminated ? 'is-qualified' : ''} ${r.teamId === championTeamId ? 'is-champion' : ''} ${r.eliminated ? 'is-eliminated' : ''}`}
               >
                 <td className="col-pos">{i + 1}</td>
                 <td className="col-team">
                   <span className="team-cell">
                     <TeamBadge team={team} size={24} />
                     <span className="team-cell__name">{team?.name ?? '—'}</span>
+                    {r.eliminated && <span className="elim-tag" title="Equipe eliminada: resultados mantidos, pontos zerados">ELIMINADO</span>}
                     {r.teamId === championTeamId && <span className="team-cell__trophy" title="Campeão">🏆</span>}
                   </span>
                 </td>

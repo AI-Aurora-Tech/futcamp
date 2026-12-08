@@ -13,8 +13,8 @@ import {
   type TeamManager,
 } from '../services/teams'
 import { eliminateTeam } from '../services/matches'
-import type { Championship, Match, Team } from '../types'
-import { planejarEliminacao, timesEliminados, WO_GOLS } from '../lib/eliminacao'
+import type { Championship, Match, MatchEvent, Team } from '../types'
+import { eliminadosDaCompeticao, planejarEliminacao, WO_GOLS } from '../lib/eliminacao'
 import { fileToDataUrl } from '../lib/image'
 import { limiteDeTimes, limitePorCategoria, motivoLimiteDeTimes, planOf, vagasDeTime } from '../lib/pricing'
 import { competicaoDaCategoria, elencoDeTimes } from '../lib/categorias'
@@ -28,12 +28,15 @@ export function TeamsPanel({
   matches = [],
   categoryId,
   onChange,
+  events = [],
 }: {
   championship: Championship
   /** TODOS os clubes do campeonato — a inscrição é que diz quem joga o quê. */
   teams: Team[]
   /** Partidas DESTA categoria — usadas para eliminar um time (W.O.). */
   matches?: Match[]
+  /** Eventos das partidas desta categoria (desempate por cartões ao refazer o mata-mata). */
+  events?: MatchEvent[]
   /** Categoria em foco. Indefinida = campeonato de categoria única. */
   categoryId?: string
   onChange: () => void
@@ -59,7 +62,7 @@ export function TeamsPanel({
   // A forma de disputa pode ser própria da categoria: o que vale é a competição dela.
   const competicao = competicaoDaCategoria(championship, categoryId)
   const grouped = competicao.format === 'groups_knockout'
-  const eliminados = useMemo(() => timesEliminados(matches), [matches])
+  const eliminados = useMemo(() => eliminadosDaCompeticao(championship, matches), [championship, matches])
   const numGroups = Math.max(1, competicao.numGroups ?? 2)
   // Busca por nome do time, responsável ou grupo ("grupo b" / "b").
   const visible = useMemo(() => {
@@ -323,6 +326,7 @@ export function TeamsPanel({
           team={daCategoria.find((t) => t.id === eliminating.id) ?? eliminating}
           teams={daCategoria}
           matches={matches}
+          events={events}
           categoryId={categoryId}
           categoryName={catNome}
           onClose={() => setEliminating(null)}
@@ -344,6 +348,7 @@ function EliminateModal({
   team,
   teams,
   matches,
+  events,
   categoryId,
   categoryName,
   onClose,
@@ -354,14 +359,15 @@ function EliminateModal({
   /** Times da categoria, com o grupo dela. */
   teams: Team[]
   matches: Match[]
+  events: MatchEvent[]
   categoryId?: string
   categoryName?: string
   onClose: () => void
   onDone: () => void
 }) {
   const plano = useMemo(
-    () => planejarEliminacao(championship, team, teams, matches, categoryId),
-    [championship, team, teams, matches, categoryId],
+    () => planejarEliminacao(championship, team, teams, matches, categoryId, events),
+    [championship, team, teams, matches, categoryId, events],
   )
   const [busy, setBusy] = useState(false)
   const [erro, setErro] = useState<string | null>(null)
@@ -372,7 +378,7 @@ function EliminateModal({
     setBusy(true)
     setErro(null)
     try {
-      await eliminateTeam(plano, championship.id)
+      await eliminateTeam(plano, championship, team.id, categoryId)
       onDone()
     } catch (e) {
       setErro((e as Error)?.message || 'Não foi possível eliminar o time agora.')
@@ -380,7 +386,7 @@ function EliminateModal({
     }
   }
 
-  const nada = pendentes === 0 && faltantes === 0
+  const nomeDe = (id?: string | null) => teams.find((t) => t.id === id)?.name ?? '—'
   // Clube em mais de uma categoria: a eliminação vale SÓ para a categoria em
   // foco — as outras inscrições seguem normalmente.
   const outrasCategorias = (team.categoryIds ?? [])
@@ -402,30 +408,50 @@ function EliminateModal({
         </p>
       )}
       <p>
-        O time sai da disputa: cada jogo que ele ainda teria vira <b>derrota por W.O.</b>, com{' '}
-        <b>{WO_GOLS} × 0</b> (vitória e pontos) para o adversário. Os jogos já encerrados continuam
-        valendo, e o time não é apagado. Jogos criados depois com ele (nova tabela, próxima fase)
-        também já entram com o W.O.
+        O time sai da disputa e <b>perde toda a pontuação</b>: na classificação ele fica com 0 ponto e
+        vai para o fim da tabela. Os resultados dos jogos já disputados continuam valendo para os
+        adversários, e o time não é apagado.
       </p>
-      <ul className="muted">
-        <li>
+      {plano.modo === 'grupos' && (
+        <ul className="muted">
+          <li>
+            {pendentes === 0
+              ? 'Nenhum jogo já criado está pendente.'
+              : `${pendentes} jogo(s) já criado(s) e não encerrado(s) receberão o W.O. (${WO_GOLS} × 0 para o adversário).`}
+          </li>
+          <li>
+            {faltantes === 0
+              ? 'Não há jogos a criar — a tabela do time já está completa.'
+              : `${faltantes} jogo(s) que ele ainda deveria disputar serão criados já com o W.O.`}
+          </li>
+        </ul>
+      )}
+      {plano.modo === 'reorganizar' && (
+        <p className="muted">
+          🔄 O mata-mata ainda não começou: ele será <b>remontado com a nova classificação</b> — o próximo
+          colocado entra no lugar de {team.name}. Datas e locais dos jogos são mantidos.
+        </p>
+      )}
+      {plano.modo === 'substituir' && (
+        <p className="muted">
+          ➡️ <b>{nomeDe(plano.substitutoId)}</b>, último adversário que {team.name} venceu no mata-mata, passa
+          de fase no lugar dele. O placar daquele jogo continua o mesmo.
+        </p>
+      )}
+      {plano.modo === 'wo' && (
+        <p className="muted">
           {pendentes === 0
-            ? 'Nenhum jogo já criado está pendente.'
-            : `${pendentes} jogo(s) já criado(s) e não encerrado(s) receberão o W.O.`}
-        </li>
-        <li>
-          {faltantes === 0
-            ? 'Não há jogos a criar — a tabela do time já está completa.'
-            : `${faltantes} jogo(s) que ele ainda deveria disputar serão criados já com o W.O.`}
-        </li>
-      </ul>
+            ? 'Nenhum jogo de mata-mata dele está pendente.'
+            : `O mata-mata já começou e não há como substituí-lo: ${pendentes} jogo(s) dele viram W.O. (${WO_GOLS} × 0 para o adversário).`}
+        </p>
+      )}
 
       {erro && <p className="auth-error">{erro}</p>}
 
       <div className="form-actions">
         <Button variant="ghost" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
-        <Button variant="danger" type="button" onClick={() => void eliminar()} disabled={busy || nada}>
-          {busy ? 'Eliminando…' : variasCategorias ? `Eliminar do ${categoryName}` : 'Eliminar e aplicar W.O.'}
+        <Button variant="danger" type="button" onClick={() => void eliminar()} disabled={busy}>
+          {busy ? 'Eliminando…' : variasCategorias ? `Eliminar do ${categoryName}` : `Eliminar ${team.name}`}
         </Button>
       </div>
     </Modal>
