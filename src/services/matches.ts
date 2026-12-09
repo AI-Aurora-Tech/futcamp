@@ -18,7 +18,7 @@ import {
   qualifiersOfStage,
   stageExists,
 } from '../lib/groupStages'
-import { aplicarWoSeEliminado, type PlanoEliminacao } from '../lib/eliminacao'
+import { aplicarWoSeEliminado, type PlanoEliminacao, type PlanoRetorno } from '../lib/eliminacao'
 import { classificacaoEncerrada, proximaFaseDeGrupos, type PlanoTabela } from '../lib/tabela'
 import {
   categoriaPadrao,
@@ -592,6 +592,22 @@ export async function eliminateTeam(
   for (const { match, patch } of plano.atualizar) await updateMatch(match.id, patch)
   // Os jogos que ele ainda deveria disputar entram sempre, já com o W.O.
   if (plano.criar.length > 0) await bulkInsert(championship.id, plano.criar)
+}
+
+/**
+ * Desfaz a eliminação (só o master — o banco recusa para os demais, 0068):
+ * tira o time da lista de eliminados e devolve os jogos ao estado anterior.
+ */
+export async function undoEliminateTeam(
+  plano: PlanoRetorno,
+  championship: Championship,
+  teamId: string,
+  categoryId?: string,
+): Promise<void> {
+  const lista = championship.eliminatedTeams ?? []
+  const resto = lista.filter((e) => !(e.teamId === teamId && (!categoryId || !e.categoryId || e.categoryId === categoryId)))
+  if (resto.length !== lista.length) await updateChampionship(championship.id, { eliminatedTeams: resto })
+  for (const { match, patch } of plano.atualizar) await updateMatch(match.id, patch)
 }
 
 /**
