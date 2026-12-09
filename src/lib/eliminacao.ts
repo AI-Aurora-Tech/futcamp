@@ -43,7 +43,7 @@ function placarWo(match: Pick<Match, 'homeTeamId' | 'awayTeamId'>, eliminadoId: 
   }
 }
 
-function relatoWo(nome: string, anterior?: string): string {
+function relatoWo(nome: string, anterior?: string | null): string {
   const linha = `${WO_ELIMINACAO}: ${nome} (derrota por ${WO_GOLS} × 0).`
   return anterior?.trim() ? `${anterior.trim()}\n${linha}` : linha
 }
@@ -375,4 +375,140 @@ export function aplicarWoSeEliminado<M extends Omit<Match, 'id' | 'createdAt'>>(
   }
   if (match.phase !== 'group') out.winnerTeamId = adversario
   return out
+}
+
+// ---------------------------------------------------------------------------
+// Desfazer a eliminação (só o master — migração 0068).
+// ---------------------------------------------------------------------------
+
+export interface PlanoRetorno {
+  /** Jogos que voltam ao estado anterior à eliminação. */
+  atualizar: { match: Match; patch: Partial<Match> }[]
+  /** Jogos de W.O. que voltam a ficar por disputar. */
+  reabertos: number
+  /** Time que tinha passado no lugar dele no mata-mata e volta a ficar de fora. */
+  substitutoId?: string
+  /** Mata-mata refeito com o time de volta na classificação. */
+  reorganizado: boolean
+  /** Motivo de não dar para desfazer automaticamente. */
+  bloqueio?: string
+}
+
+const semLinha = (texto: string | null | undefined, inicio: string): string | null => {
+  const linhas = (texto ?? '').split('\n').filter((l) => !l.trim().startsWith(inicio))
+  const r = linhas.join('\n').trim()
+  return r ? r : null
+}
+
+/**
+ * Monta o que muda ao DESFAZER a eliminação de `team` — o inverso de
+ * `planejarEliminacao`:
+ *  • os jogos que viraram W.O. pela eliminação voltam a ficar por disputar
+ *    (sem placar); os que já tinham resultado continuam como estão;
+ *  • se ele tinha sido substituído no mata-mata pelo último adversário que
+ *    venceu, volta a ser o classificado daquele jogo e retoma a vaga adiante
+ *    (e o adversário volta para a disputa de 3º lugar, se for o caso);
+ *  • se o mata-mata ainda não começou, o chaveamento é refeito com ele de volta
+ *    na classificação.
+ * Se quem entrou no lugar dele já disputou o jogo seguinte, não há como
+ * desfazer sem reescrever um resultado: o plano volta com `bloqueio`.
+ */
+export function planejarRetorno(
+  championship: Championship,
+  team: Team,
+  teams: Team[],
+  matches: Match[],
+  events: MatchEvent[] = [],
+): PlanoRetorno {
+  const marcaWo = `${WO_ELIMINACAO}: ${team.name}`
+  const marcaSub = `Classificado no lugar de ${team.name} (equipe eliminada).`
+  const ehWoDele = (m: Match) =>
+    m.status === 'finished' &&
+    (m.incidents ?? '').split('\n').some((l) => l.trim().startsWith(marcaWo)) &&
+    ((m.homeTeamId === team.id && m.homeScore === 0 && m.awayScore === WO_GOLS) ||
+      (m.awayTeamId === team.id && m.awayScore === 0 && m.homeScore === WO_GOLS))
+
+  const patches = new Map<string, { match: Match; patch: Partial<Match> }>()
+  const mexer = (m: Match, p: Partial<Match>) => {
+    const atual = patches.get(m.id)
+    patches.set(m.id, { match: m, patch: { ...(atual?.patch ?? {}), ...p } })
+  }
+
+  // 1) W.O. da eliminação → jogo volta a ficar por disputar.
+  const wos = matches.filter(ehWoDele)
+  for (const m of wos) {
+    mexer(m, {
+      status: 'scheduled',
+      homeScore: null,
+      awayScore: null,
+      penaltyHome: null,
+      penaltyAway: null,
+      ...(m.phase !== 'group' ? { winnerTeamId: null } : {}),
+      incidents: semLinha(m.incidents, WO_ELIMINACAO),
+    })
+  }
+  const aberto = (m: Match) => m.status !== 'finished' || wos.includes(m)
+
+  // 2) Substituição no mata-mata → ele volta a ser o classificado.
+  const sub = matches.find((m) => m.phase !== 'group' && (m.incidents ?? '').includes(marcaSub))
+  let substitutoId: string | undefined
+  if (sub) {
+    substitutoId = (sub.homeTeamId === team.id ? sub.awayTeamId : sub.homeTeamId) ?? undefined
+    const fase = ordemDaFase(sub.phase)
+    const adiante = matches.filter(
+      (m) => m.phase !== 'third_place' && ordemDaFase(m.phase) > fase && (m.homeTeamId === substitutoId || m.awayTeamId === substitutoId),
+    )
+    const jogado = adiante.find((m) => !aberto(m))
+    if (jogado) {
+      const nome = teams.find((t) => t.id === substitutoId)?.name ?? 'O time que entrou no lugar dele'
+      return {
+        atualizar: [],
+        reabertos: 0,
+        substitutoId,
+        reorganizado: false,
+        bloqueio: `${nome} já disputou o jogo seguinte do mata-mata no lugar de ${team.name}. Para desfazer, acerte esse jogo antes.`,
+      }
+    }
+    mexer(sub, { winnerTeamId: null, incidents: semLinha(sub.incidents, marcaSub) })
+    for (const m of adiante) {
+      mexer(m, m.homeTeamId === substitutoId ? { homeTeamId: team.id } : { awayTeamId: team.id })
+    }
+    if (sub.phase === 'semi') {
+      for (const m of matches) {
+        if (m.phase !== 'third_place' || !aberto(m)) continue
+        if (m.homeTeamId === team.id) mexer(m, { homeTeamId: substitutoId ?? null })
+        else if (m.awayTeamId === team.id) mexer(m, { awayTeamId: substitutoId ?? null })
+      }
+    }
+  }
+
+  // 3) Mata-mata ainda não começado → refeito com ele de volta.
+  let reorganizado = false
+  const mataMata = matches.filter((m) => m.phase !== 'group')
+  const comecou = mataMata.some((m) => m.status === 'finished' && m.homeTeamId && m.awayTeamId && !wos.includes(m))
+  if (!sub && mataMata.length > 0 && !comecou) {
+    const comp = {
+      ...championship,
+      eliminados: (championship.eliminados ?? []).filter((id) => id !== team.id),
+      eliminatedTeams: (championship.eliminatedTeams ?? []).filter((e) => e.teamId !== team.id),
+    }
+    const pares = resolveBracketTeams(comp, teams, matches.map((m) => (wos.includes(m) ? { ...m, ...patches.get(m.id)!.patch } : m)), events)
+    const primeira = Math.min(...mataMata.map((m) => ordemDaFase(m.phase)).filter((i) => i >= 0))
+    const daPrimeira = mataMata
+      .filter((m) => ordemDaFase(m.phase) === primeira)
+      .sort((a, b) => (a.bracketPos ?? 0) - (b.bracketPos ?? 0))
+    if (pares.length === daPrimeira.length && pares.length > 0) {
+      daPrimeira.forEach((m, i) => {
+        const p = pares[i]
+        if ((m.homeTeamId ?? null) === p.home && (m.awayTeamId ?? null) === p.away) return
+        mexer(m, { homeTeamId: p.home, awayTeamId: p.away })
+        reorganizado = true
+      })
+    }
+  }
+
+  // Os W.O. desfeitos vão primeiro: o banco só deixa ele voltar a um jogo
+  // depois que nenhum W.O. de eliminação dele está valendo (0063/0067).
+  const atualizar = [...patches.values()].sort((a, b) => Number(wos.includes(b.match)) - Number(wos.includes(a.match)))
+  return { atualizar, reabertos: wos.length, substitutoId, reorganizado }
 }

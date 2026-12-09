@@ -12,9 +12,10 @@ import {
   type NewTeam,
   type TeamManager,
 } from '../services/teams'
-import { eliminateTeam } from '../services/matches'
+import { eliminateTeam, undoEliminateTeam } from '../services/matches'
+import { useAuth } from '../context/AuthContext'
 import type { Championship, Match, MatchEvent, Team } from '../types'
-import { eliminadosDaCompeticao, planejarEliminacao, WO_GOLS } from '../lib/eliminacao'
+import { eliminadosDaCompeticao, planejarEliminacao, planejarRetorno, WO_GOLS } from '../lib/eliminacao'
 import { fileToDataUrl } from '../lib/image'
 import { limiteDeTimes, limitePorCategoria, motivoLimiteDeTimes, planOf, vagasDeTime } from '../lib/pricing'
 import { competicaoDaCategoria, elencoDeTimes } from '../lib/categorias'
@@ -45,6 +46,8 @@ export function TeamsPanel({
   const [adding, setAdding] = useState(false)
   const [managing, setManaging] = useState<Team | null>(null)
   const [eliminating, setEliminating] = useState<Team | null>(null)
+  const [restoring, setRestoring] = useState<Team | null>(null)
+  const { isMaster } = useAuth()
   const [drawing, setDrawing] = useState(false)
   const [search, setSearch] = useState('')
   // Limite do plano contratado. O botão some quando não cabe mais — deixar
@@ -194,7 +197,12 @@ export function TeamsPanel({
         <button className="icon-btn" title="Copiar link de inscrição" onClick={() => void copyInviteLink(t)}>🔗</button>
         <button className="icon-btn" title="Gestores e senhas" onClick={() => setManaging(t)}>🔑</button>
         <button className="icon-btn" title="Editar" onClick={() => setEditing(t)}>✎</button>
-        <button className="icon-btn icon-btn--danger" title="Eliminar do campeonato (W.O.)" onClick={() => setEliminating(t)}>🚫</button>
+        {!eliminados.has(t.id) && (
+          <button className="icon-btn icon-btn--danger" title="Eliminar do campeonato" onClick={() => setEliminating(t)}>🚫</button>
+        )}
+        {eliminados.has(t.id) && isMaster && (
+          <button className="icon-btn" title="Desfazer eliminação (master)" onClick={() => setRestoring(t)}>↩️</button>
+        )}
         <button className="icon-btn icon-btn--danger" title="Remover" onClick={() => void remove(t)}>🗑</button>
       </div>
     </div>
@@ -336,7 +344,102 @@ export function TeamsPanel({
           }}
         />
       )}
+      {restoring && isMaster && (
+        <RestoreModal
+          championship={championship}
+          team={daCategoria.find((t) => t.id === restoring.id) ?? restoring}
+          teams={daCategoria}
+          matches={matches}
+          events={events}
+          categoryId={categoryId}
+          onClose={() => setRestoring(null)}
+          onDone={() => {
+            setRestoring(null)
+            onChange()
+          }}
+        />
+      )}
     </section>
+  )
+}
+
+/* -------------------------------------------------------------------------- */
+/* Desfazer eliminação — só o master (o banco recusa para os demais, 0068)     */
+/* -------------------------------------------------------------------------- */
+function RestoreModal({
+  championship,
+  team,
+  teams,
+  matches,
+  events,
+  categoryId,
+  onClose,
+  onDone,
+}: {
+  championship: Championship
+  team: Team
+  teams: Team[]
+  matches: Match[]
+  events: MatchEvent[]
+  categoryId?: string
+  onClose: () => void
+  onDone: () => void
+}) {
+  const plano = useMemo(
+    () => planejarRetorno(championship, team, teams, matches, events),
+    [championship, team, teams, matches, events],
+  )
+  const [busy, setBusy] = useState(false)
+  const [erro, setErro] = useState<string | null>(null)
+  const nomeDe = (id?: string | null) => teams.find((t) => t.id === id)?.name ?? '—'
+
+  async function desfazer() {
+    setBusy(true)
+    setErro(null)
+    try {
+      await undoEliminateTeam(plano, championship, team.id, categoryId)
+      onDone()
+    } catch (e) {
+      setErro((e as Error)?.message || 'Não foi possível desfazer a eliminação agora.')
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal title={`Desfazer eliminação de ${team.name}`} onClose={onClose} dismissable={false}>
+      {plano.bloqueio ? (
+        <p className="auth-error">⚠️ {plano.bloqueio}</p>
+      ) : (
+        <>
+          <p>
+            {team.name} volta à disputa e <b>recupera a pontuação</b> dos jogos que disputou — a
+            classificação é recalculada na hora.
+          </p>
+          <ul className="muted">
+            <li>
+              {plano.reabertos === 0
+                ? 'Nenhum jogo de W.O. da eliminação para desfazer.'
+                : `${plano.reabertos} jogo(s) de W.O. da eliminação voltam a ficar por disputar (sem placar).`}
+            </li>
+            {plano.substitutoId && (
+              <li>
+                {team.name} volta a ser o classificado no mata-mata, no lugar de <b>{nomeDe(plano.substitutoId)}</b>.
+              </li>
+            )}
+            {plano.reorganizado && <li>O mata-mata, que ainda não começou, é remontado com ele de volta na classificação.</li>}
+          </ul>
+        </>
+      )}
+
+      {erro && <p className="auth-error">{erro}</p>}
+
+      <div className="form-actions">
+        <Button variant="ghost" type="button" onClick={onClose} disabled={busy}>Cancelar</Button>
+        <Button type="button" onClick={() => void desfazer()} disabled={busy || !!plano.bloqueio}>
+          {busy ? 'Desfazendo…' : 'Desfazer eliminação'}
+        </Button>
+      </div>
+    </Modal>
   )
 }
 

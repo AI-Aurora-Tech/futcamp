@@ -62,3 +62,43 @@ const s3 = { ...s1, homeScore: 0, awayScore: 1 }
 const p3 = planejarEliminacao(camp, times[0], times, [...liga, s3, s2, J({ phase: 'final', round: 1001, homeTeamId: 'd', awayTeamId: 'b' }), J({ phase: 'third_place', round: 1001, homeTeamId: 'a', awayTeamId: 'c' })])
 ok('perdeu a semifinal: não há substituição', p3.modo === 'wo' && !p3.atualizar.some((x) => x.patch.winnerTeamId === 'd'))
 ok('  e o 3º lugar dele vira W.O.', p3.atualizar.some((x) => x.match.phase === 'third_place' && x.patch.winnerTeamId === 'c'))
+
+// ---------------------------------------------------------------------------
+// Desfazer a eliminação (master): o inverso de planejarEliminacao.
+// ---------------------------------------------------------------------------
+import { planejarRetorno } from '../src/lib/eliminacao'
+const aplicar = (ms: any[], plano: { atualizar: { match: any; patch: any }[]; criar?: any[] }) => [
+  ...ms.map((m) => {
+    const u = plano.atualizar.find((x) => x.match.id === m.id)
+    return u ? { ...m, ...u.patch } : m
+  }),
+  ...(plano.criar ?? []).map((m) => ({ id: 'novo' + n++, ...m })),
+]
+const resumo = (ms: any[]) => ms.map((m) => [m.id, m.homeTeamId, m.awayTeamId, m.status, m.homeScore, m.awayScore, m.winnerTeamId ?? null].join('|')).sort().join(';')
+
+// Fase de grupos: os W.O. voltam a ficar por disputar.
+const grupos = liga.map((m, i) => (i < 3 && (m.homeTeamId === 'a' || m.awayTeamId === 'a') ? { ...m, status: 'scheduled', homeScore: null, awayScore: null } : m))
+const eG = planejarEliminacao(camp, times[0], times, grupos)
+const depoisG = aplicar(grupos, eG)
+const rG = planejarRetorno(comA, times[0], times, depoisG)
+const voltaG = aplicar(depoisG, rG)
+ok('desfazer (grupos): W.O. voltam a ficar por disputar', rG.reabertos === eG.atualizar.length && voltaG.filter((m) => m.status === 'scheduled').length === grupos.filter((m) => m.status === 'scheduled').length)
+ok('desfazer (grupos): sem marca de W.O.', voltaG.every((m) => !(m.incidents ?? '').includes('W.O.')))
+
+// Mata-mata não iniciado: chaveamento volta ao original.
+const depoisR = aplicar([...liga, ...semis], p1)
+const rR = planejarRetorno(comA, times[0], times, depoisR)
+ok('desfazer (reorganizar): chaveamento volta ao original', rR.reorganizado && resumo(aplicar(depoisR, rR)) === resumo([...liga, ...semis]))
+
+// Mata-mata em andamento: volta a ser o classificado; 3º lugar volta para d.
+const antesS = [...liga, s1, s2, fin, ter]
+const depoisS = aplicar(antesS, p2)
+const rS = planejarRetorno(comA, times[0], times, depoisS)
+const voltaS = aplicar(depoisS, rS)
+ok('desfazer (substituir): substituto identificado', rS.substitutoId === 'd' && !rS.bloqueio)
+ok('desfazer (substituir): jogos voltam ao que eram', resumo(voltaS) === resumo(antesS))
+ok('desfazer (substituir): W.O. do 3º lugar desfeito primeiro', rS.atualizar[0].match.phase === 'third_place')
+
+// Substituto já jogou a final: bloqueado.
+const finJogada = depoisS.map((m) => (m.id === fin.id ? { ...m, status: 'finished', homeScore: 1, awayScore: 0 } : m))
+ok('desfazer bloqueado se o substituto já disputou o jogo seguinte', !!planejarRetorno(comA, times[0], times, finJogada).bloqueio)

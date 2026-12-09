@@ -683,13 +683,13 @@ export interface Match {
    * Classificado definido manualmente (W.O. ou decisão do organizador) quando o
    * confronto de mata-mata termina empatado. Tem prioridade sobre tudo.
    */
-  winnerTeamId?: string
+  winnerTeamId?: string | null
   /** Disputa por pênaltis (mata-mata): gols do mandante nas cobranças. */
   penaltyHome?: number | null
   /** Disputa por pênaltis (mata-mata): gols do visitante nas cobranças. */
   penaltyAway?: number | null
   /** Relato de incidentes (atrasos, segurança, conduta de torcidas). */
-  incidents?: string
+  incidents?: string | null
   /**
    * Atletas presentes (escalação da partida). Só quem está aqui pode receber
    * gols/cartões/eventos. Vazio/indefinido = presença ainda não registrada.
