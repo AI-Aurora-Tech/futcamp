@@ -102,3 +102,13 @@ ok('desfazer (substituir): W.O. do 3º lugar desfeito primeiro', rS.atualizar[0]
 // Substituto já jogou a final: bloqueado.
 const finJogada = depoisS.map((m) => (m.id === fin.id ? { ...m, status: 'finished', homeScore: 1, awayScore: 0 } : m))
 ok('desfazer bloqueado se o substituto já disputou o jogo seguinte', !!planejarRetorno(comA, times[0], times, finJogada).bloqueio)
+
+// ---------------------------------------------------------------------------
+// Partida com equipe eliminada: só o master pode escolher.
+// ---------------------------------------------------------------------------
+import { timesBloqueadosParaJogo } from '../src/lib/eliminacao'
+const compElim = { ...camp, eliminatedTeams: [{ teamId: 'a' }], eliminados: ['a'] }
+ok('organizador: eliminado bloqueado na fase de grupos', timesBloqueadosParaJogo({ championship: compElim, teams: times, matches: liga, fase: 'group', isMaster: false }).has('a'))
+ok('organizador: eliminado bloqueado no mata-mata', timesBloqueadosParaJogo({ championship: compElim, teams: times, matches: liga, fase: 'semi', isMaster: false }).has('a'))
+ok('organizador: quem não foi eliminado continua livre', !timesBloqueadosParaJogo({ championship: compElim, teams: times, matches: liga, fase: 'group', isMaster: false }).has('b'))
+ok('master: nenhuma equipe bloqueada', timesBloqueadosParaJogo({ championship: compElim, teams: times, matches: liga, fase: 'semi', isMaster: true }).size === 0)

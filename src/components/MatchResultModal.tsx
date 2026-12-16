@@ -3,7 +3,8 @@ import { defaultMatchWriter, deleteMatch, type MatchWriter, type NewEvent } from
 import { buildSumulaHtml, buildSumulaPdf, nomeArquivoSumula, openSumula } from '../lib/sumula'
 import { baixarBytesPdf } from '../lib/pdfDesenho'
 import { timesDaCategoria } from '../lib/categorias'
-import { timesForaDaDisputa } from '../lib/eliminacao'
+import { timesBloqueadosParaJogo, timesMarcadosComoEliminados } from '../lib/eliminacao'
+import { useAuth } from '../context/AuthContext'
 import { suspensosNaPartida, type Suspensao } from '../lib/suspensao'
 import { flushPush } from '../services/push'
 import { cancelMatchWhatsapp, flushWhatsapp } from '../services/whatsapp'
@@ -81,13 +82,20 @@ export function MatchResultModal({
   const teamOptions = timesDaCategoria(teams, match.categoryId)
   // Jogo de mata-mata: equipes já eliminadas não podem ser escolhidas. As que já
   // estão neste jogo continuam na lista, para o campo não perder o valor.
+  // Só o master pode colocar equipe já eliminada num jogo.
+  const { isMaster } = useAuth()
   const foraDaDisputa = useMemo(
-    () =>
-      match.phase === 'group'
-        ? new Set<string>()
-        : timesForaDaDisputa({ championship, teams: teamOptions, matches: allMatches, fase: match.phase }),
+    () => timesBloqueadosParaJogo({ championship, teams: teamOptions, matches: allMatches, fase: match.phase, isMaster }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [championship, teams, allMatches, match.phase, match.categoryId],
+    [championship, teams, allMatches, match.phase, match.categoryId, isMaster],
+  )
+  const marcadas = useMemo(
+    () =>
+      isMaster
+        ? timesMarcadosComoEliminados({ championship, teams: teamOptions, matches: allMatches, fase: match.phase })
+        : new Set<string>(),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [championship, teams, allMatches, match.phase, match.categoryId, isMaster],
   )
   const opcoesTimes = (atualId: string) =>
     teamOptions.filter(
@@ -359,7 +367,7 @@ export function MatchResultModal({
             <select value={homeId} onChange={(e) => setHomeId(e.target.value)}>
               <option value="">— a definir —</option>
               {opcoesTimes(homeId).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
+                <option key={t.id} value={t.id}>{t.name}{marcadas.has(t.id) ? ' — eliminado' : ''}</option>
               ))}
             </select>
           </label>
@@ -368,13 +376,13 @@ export function MatchResultModal({
             <select value={awayId} onChange={(e) => setAwayId(e.target.value)}>
               <option value="">— a definir —</option>
               {opcoesTimes(awayId).map((t) => (
-                <option key={t.id} value={t.id}>{t.name}</option>
+                <option key={t.id} value={t.id}>{t.name}{marcadas.has(t.id) ? ' — eliminado' : ''}</option>
               ))}
             </select>
           </label>
           {sameTeam && <span className="field__hint">Escolha equipes diferentes.</span>}
-          {isKnockoutMatch && teamOptions.some((t) => foraDaDisputa.has(t.id)) && (
-            <span className="field__hint">🚫 Equipes eliminadas do campeonato não podem ser escolhidas.</span>
+          {teamOptions.some((t) => foraDaDisputa.has(t.id)) && (
+            <span className="field__hint">🚫 Equipes eliminadas só podem ser escolhidas pelo administrador master.</span>
           )}
         </div>
       )}
