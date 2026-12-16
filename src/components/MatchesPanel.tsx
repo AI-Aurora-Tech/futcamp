@@ -38,7 +38,7 @@ import { Button, EmptyState, Field, Modal, TeamBadge } from './ui'
 import { MatchResultModal } from './MatchResultModal'
 import { MatchScheduler } from './MatchScheduler'
 import { classificacaoEncerrada, confrontosQueFaltam, planejarTabela, proximaFaseDeGrupos } from '../lib/tabela'
-import { timesForaDaDisputa } from '../lib/eliminacao'
+import { timesBloqueadosParaJogo, timesMarcadosComoEliminados } from '../lib/eliminacao'
 import { agruparFases } from '../lib/fasesPartidas'
 
 export function MatchesPanel({
@@ -478,12 +478,19 @@ function AddMatchModal({
   const isGroupPhase = phase === 'group'
   const nomeTime = (id: string) => teams.find((t) => t.id === id)?.name ?? ''
 
-  // Equipes já eliminadas não entram nos jogos das fases seguintes (mata-mata).
+  // Equipes já eliminadas: só o master pode colocá-las num jogo. Para os
+  // demais, somem da lista (fase de grupos e mata-mata).
+  const { isMaster } = useAuth()
   const foraDaDisputa = useMemo(
-    () => timesForaDaDisputa({ championship, teams, matches, fase: phase }),
-    [championship, teams, matches, phase],
+    () => timesBloqueadosParaJogo({ championship, teams, matches, fase: phase, isMaster }),
+    [championship, teams, matches, phase, isMaster],
   )
-  const eliminadasNaFase = isGroupPhase ? [] : teams.filter((t) => foraDaDisputa.has(t.id))
+  const marcadas = useMemo(
+    () => (isMaster ? timesMarcadosComoEliminados({ championship, teams, matches, fase: phase }) : new Set<string>()),
+    [championship, teams, matches, phase, isMaster],
+  )
+  const eliminadasNaFase = teams.filter((t) => foraDaDisputa.has(t.id))
+  const sufixoElim = (id: string) => (marcadas.has(id) ? ' — eliminado' : '')
 
   // Na fase de grupos, só entram no confronto os times do grupo escolhido; nas
   // fases seguintes, só as equipes que ainda estão na disputa.
@@ -491,6 +498,7 @@ function AddMatchModal({
     isGroupPhase && group
       ? teams.filter((t) => t.group === group)
       : teams.filter((t) => !foraDaDisputa.has(t.id))
+  const timesDoGrupoLivres = timesDisponiveis.filter((t) => !foraDaDisputa.has(t.id))
 
   // Trocou para uma fase em que o time escolhido já está eliminado: limpa a escolha.
   useEffect(() => {
@@ -512,7 +520,7 @@ function AddMatchModal({
   const jogosDe = (id: string) => jogosPorTime.get(id) ?? 0
 
   // Times com menos jogos primeiro: são eles que ainda faltam na rodada atual.
-  const opcoesTimes = [...timesDisponiveis].sort(
+  const opcoesTimes = [...timesDoGrupoLivres].sort(
     (a, b) => jogosDe(a.id) - jogosDe(b.id) || a.name.localeCompare(b.name),
   )
 
@@ -612,9 +620,15 @@ function AddMatchModal({
           </div>
         )}
 
+        {isMaster && marcadas.size > 0 && (
+          <p className="field__hint">
+            ⚠️ Como master, você pode escolher equipes eliminadas (marcadas com “eliminado”). O jogo é criado
+            normalmente, sem W.O. automático.
+          </p>
+        )}
         {eliminadasNaFase.length > 0 && (
           <p className="field__hint">
-            🚫 Equipes eliminadas não podem ser escolhidas:{' '}
+            🚫 Equipes eliminadas só podem ser colocadas num jogo pelo administrador master:{' '}
             {eliminadasNaFase.map((t) => t.name).join(', ')}.
           </p>
         )}
@@ -625,7 +639,7 @@ function AddMatchModal({
               <option value="">Escolha…</option>
               {opcoesTimes.map((t) => (
                 <option key={t.id} value={t.id} disabled={t.id === away}>
-                  {t.name}{isGroupPhase ? ` (${jogosDe(t.id)} jogo${jogosDe(t.id) === 1 ? '' : 's'})` : ''}
+                  {t.name}{isGroupPhase ? ` (${jogosDe(t.id)} jogo${jogosDe(t.id) === 1 ? '' : 's'})` : ''}{sufixoElim(t.id)}
                 </option>
               ))}
             </select>
@@ -635,7 +649,7 @@ function AddMatchModal({
               <option value="">Escolha…</option>
               {opcoesTimes.map((t) => (
                 <option key={t.id} value={t.id} disabled={t.id === home}>
-                  {t.name}{isGroupPhase ? ` (${jogosDe(t.id)} jogo${jogosDe(t.id) === 1 ? '' : 's'})` : ''}
+                  {t.name}{isGroupPhase ? ` (${jogosDe(t.id)} jogo${jogosDe(t.id) === 1 ? '' : 's'})` : ''}{sufixoElim(t.id)}
                 </option>
               ))}
             </select>

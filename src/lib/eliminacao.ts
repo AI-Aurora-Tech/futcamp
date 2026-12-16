@@ -512,3 +512,33 @@ export function planejarRetorno(
   const atualizar = [...patches.values()].sort((a, b) => Number(wos.includes(b.match)) - Number(wos.includes(a.match)))
   return { atualizar, reabertos: wos.length, substitutoId, reorganizado }
 }
+
+/**
+ * Equipes que o usuário NÃO pode escolher para um jogo da fase `fase`.
+ * Só o administrador master pode montar partida com equipe já eliminada
+ * (inclusive na fase de grupos); para os demais valem a lista de eliminados e,
+ * no mata-mata, `timesForaDaDisputa`.
+ */
+export function timesBloqueadosParaJogo(params: {
+  championship: Championship
+  teams: Team[]
+  matches: Match[]
+  fase: MatchPhase
+  isMaster: boolean
+}): Set<string> {
+  if (params.isMaster) return new Set()
+  if (params.fase === 'group') return new Set(eliminadosDaCompeticao(params.championship, params.matches))
+  return timesForaDaDisputa(params)
+}
+
+/** Equipes eliminadas para marcar nas listas do master ("— eliminado"). */
+export function timesMarcadosComoEliminados(params: {
+  championship: Championship
+  teams: Team[]
+  matches: Match[]
+  fase: MatchPhase
+}): Set<string> {
+  return params.fase === 'group'
+    ? new Set(eliminadosDaCompeticao(params.championship, params.matches))
+    : timesForaDaDisputa(params)
+}
